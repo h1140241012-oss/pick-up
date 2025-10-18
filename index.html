@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SDGs不塑永續 - 淨灘</title>
+  <style>
+    :root{ --sand:#F2E5B5; --sand-dots:#e6d79a; --sea:#8cd3ff; --deep-sea:#3aa0e6; --sky:#bfe9ff; --ink:#1d2939; --accent:#0ea5e9; }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial}
+    body{background:linear-gradient(to bottom, var(--sky) 0 35%, var(--sea) 35% 52%, var(--deep-sea) 52% 55%, var(--sand) 55% 100%);overflow:hidden;color:var(--ink)}
+    body::after{content:"";position:fixed;left:0;right:0;top:55vh;bottom:0;pointer-events:none;background-image: radial-gradient(var(--sand-dots) 10%, transparent 11%);background-size:8px 8px;opacity:.25}
+
+    header{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;align-items:flex-start;justify-content:space-between;padding:16px 20px}
+    .title{font-weight:900;font-size:clamp(20px,3.2vw,40px);line-height:1.1;letter-spacing:.5px;text-shadow:0 1px 0 #fff7,0 2px 10px #0001}
+    .hud{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
+    .badge{background:#ffffffd9;border:1px solid #0001;backdrop-filter:saturate(1.2) blur(4px);padding:8px 12px;border-radius:14px;min-width:120px;text-align:center;box-shadow:0 6px 20px #0002}
+    .badge .big{font-size:18px;font-weight:800}
+    .badge .label{font-size:12px;color:#475467}
+    .feedback{max-width:32ch;text-align:left}
+    .feedback p{margin:0;font-size:13px}
+
+    #arena{position:relative;width:100vw;height:100vh}
+
+    .trash{position:absolute;cursor:pointer;user-select:none;touch-action:none;transform-origin:center;transition:transform .12s ease, opacity .18s ease, filter .18s ease}
+    .trash:hover{transform:scale(1.06) rotate(var(--rot))}
+    .trash:active{transform:scale(.94) rotate(var(--rot))}
+
+    /* 彩色 ICON 使用 SVG 並持續飄動 */
+    .svgwrap{width:100%;height:100%;display:block}
+    .drift{animation: drift var(--dur,s) ease-in-out infinite alternate, bob var(--durY,s) ease-in-out infinite alternate; will-change: transform}
+    @keyframes drift{0%{transform:translateX(calc(var(--ampX,16px)*-1)) rotate(var(--rot))}100%{transform:translateX(var(--ampX,16px)) rotate(var(--rot))}}
+    @keyframes bob{0%{transform:translateY(calc(var(--ampY,10px)*-1))}100%{transform:translateY(var(--ampY,10px))}}
+
+    .points{position:absolute; left:50%; top:-14px; transform:translateX(-50%); font-size:10px; font-weight:700; color:#ffffff; background:#0008; padding:2px 6px; border-radius:999px}
+
+    .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 14px;border-radius:10px;font-size:12px;opacity:0;pointer-events:none}
+    .toast.show{animation:fade 1.6s ease both}
+    @keyframes fade{0%{opacity:0; transform:translate(-50%,-6px)} 10%,85%{opacity:1; transform:translate(-50%,0)} 100%{opacity:0}}
+
+    .modal{position:fixed;inset:0;background:#0008;display:none;place-items:center;z-index:2000}
+    .modal.show{display:grid}
+    .card{background:#fff;border-radius:16px;padding:24px 22px;max-width:560px;width:min(92vw,560px);box-shadow:0 20px 60px #0005;text-align:center}
+    .card h2{margin:0 0 8px 0;font-size:28px}
+    .card p{margin:0 0 16px 0;color:#475467}
+    .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+    .btn{background:var(--accent); color:#fff; border:0; padding:10px 14px; border-radius:12px; font-weight:700; cursor:pointer}
+    .btn.secondary{background:#e5e7eb;color:#111827}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  </style>
+</head>
+<body>
+  <a class="sr-only" href="#arena">跳到遊戲區</a>
+  <header>
+    <div class="title">SDGs不塑永續 - 淨灘</div>
+    <div class="hud" id="hud" style="display:none">
+      <div class="badge"><div class="label">分數</div><div id="score" class="big">0</div></div>
+      <div class="badge"><div class="label">剩餘垃圾</div><div id="remaining" class="big">--</div></div>
+      <div class="badge feedback" id="feedbackWrap"><div class="label">AI回饋</div><p id="feedback">從右上方即時查看您的撿拾成效與小提醒！</p></div>
+    </div>
+  </header>
+  <div id="arena" role="application" aria-label="淨灘互動遊戲"></div>
+  <div id="toast" class="toast" aria-live="polite"></div>
+  <div id="finish" class="modal" aria-modal="true" role="dialog">
+    <div class="card">
+      <h2 id="finishTitle">任務成功</h2>
+      <p id="finishSummary">做得好！你清除了 50 件海灘垃圾。</p>
+      <div class="row">
+        <button class="btn" id="nextBtn">前往下一關</button>
+        <button class="btn secondary" id="restartBtn">再玩一次</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== 顯示/隱藏選項（依你的需求：不顯示分數，也不顯示文字） ======
+    const SHOW_HUD = true;    // 顯示右上角 HUD（分數/剩餘）
+    const SHOW_POINTS = false;   // 物件 +分數 小標籤
+    const SHOW_TOAST = false;    // 中央加分提示
+
+    const TYPES = [
+      {key:'bottle',  name:'保特瓶',   base:16, size:'m', points:12, color:'#3bb2ff'},
+      {key:'paper',   name:'紙類',     base:16, size:'s', points:8,  color:'#9aa4b2'},
+      {key:'box',     name:'餐盒',     base:18, size:'l', points:18, color:'#efc84a'},
+      {key:'bag',     name:'塑膠袋',   base:18, size:'m', points:12, color:'#00c2a8'},
+      {key:'foam',    name:'保麗龍',   base:20, size:'l', points:20, color:'#ffffff'},
+      {key:'cup',     name:'飲料杯',   base:16, size:'m', points:12, color:'#ff6f91'},
+      {key:'other',   name:'漂流垃圾', base:14, size:'s', points:6,  color:'#7c8a9e'},
+    ];
+
+    let score=0, remaining=0, collectedCounts = Object.fromEntries(TYPES.map(t=>[t.key,0]));
+    let level=1, total=50;
+
+    const arena = document.getElementById('arena');
+    const hud = document.getElementById('hud');
+    const scoreEl = document.getElementById('score');
+    const remEl = document.getElementById('remaining');
+    const toast = document.getElementById('toast');
+    const feedbackEl = document.getElementById('feedback');
+    if(SHOW_HUD){ hud.style.display='flex'; } else { hud.style.display='none'; }
+    const feedbackWrap = document.getElementById('feedbackWrap');
+    if(feedbackWrap){ feedbackWrap.style.display='none'; }
+
+    const svgIcon = (t) => {
+      const c = t.color;
+      switch(t.key){
+        case 'bottle':
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <g>
+              <rect x="30" y="2" width="20" height="8" rx="2" fill="#6eaad6"/>
+              <rect x="24" y="10" width="32" height="44" rx="10" fill="${c}" stroke="#2b7ab3" stroke-width="2"/>
+              <rect x="28" y="14" width="24" height="8" rx="4" fill="#bfe4ff" opacity=".6"/>
+            </g>
+          </svg>`;
+        case 'paper':
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M12 10 h40 l16 16 v24 H12 Z" fill="${c}" stroke="#666"/>
+            <path d="M52 10 v16 h16" fill="none" stroke="#666"/>
+            <path d="M20 36 h36" stroke="#fff" stroke-width="3" opacity=".8"/>
+          </svg>`;
+        case 'box':
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="10" y="16" width="60" height="34" rx="8" fill="#fff" stroke="#d3a21d" stroke-width="3"/>
+            <rect x="14" y="20" width="52" height="26" rx="6" fill="${c}" opacity=".3" stroke="#d3a21d" stroke-dasharray="6 4"/>
+          </svg>`;
+        case 'bag':
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M20 22 h40 a10 10 0 0 1 10 10 v10 a10 10 0 0 1 -10 10 H20 a10 10 0 0 1 -10 -10 V32 a10 10 0 0 1 10 -10 Z" fill="${c}"/>
+            <path d="M28 18 a12 12 0 0 1 24 0" fill="none" stroke="#057e6e" stroke-width="4"/>
+          </svg>`;
+        case 'foam':
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="12" y="16" width="56" height="28" rx="6" fill="#fff" stroke="#cfd8e3"/>
+            <rect x="16" y="20" width="48" height="20" rx="5" fill="#fff" stroke="#e5e7eb" stroke-dasharray="4 3"/>
+          </svg>`;
+        case 'cup':
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="22" y="10" width="36" height="8" rx="4" fill="#ffd3dd"/>
+            <path d="M24 18 h32 l-6 26 H30 Z" fill="${c}" stroke="#c94b67"/>
+            <rect x="48" y="22" width="10" height="8" rx="3" fill="#fff" stroke="#c94b67"/>
+          </svg>`;
+        default:
+          return `<svg class="svgwrap drift" viewBox="0 0 80 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <circle cx="24" cy="36" r="12" fill="${c}" opacity=".9"/>
+            <rect x="36" y="24" width="30" height="18" rx="4" fill="#9aa4b2"/>
+            <path d="M38 28 h26" stroke="#fff" opacity=".6"/>
+          </svg>`;
+      }
+    };
+
+    function rand(min, max){return Math.random()*(max-min)+min}
+    function randInt(min,max){return Math.floor(rand(min,max))}
+
+    function showToast(text){ if(!SHOW_TOAST) return; const t=toast; t.textContent = text; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); }
+    function updateHUD(){ if(!SHOW_HUD) return; scoreEl.textContent = score; remEl.textContent = remaining }
+
+    function randomType(){
+      const bagW=3, bottleW=3, otherW=2, restW=1;
+      const bag=TYPES.find(t=>t.key==='bag');
+      const bottle=TYPES.find(t=>t.key==='bottle');
+      const other=TYPES.find(t=>t.key==='other');
+      const pool=[...Array(bagW)].fill(bag).concat([...Array(bottleW)].fill(bottle), [...Array(otherW)].fill(other), TYPES.filter(t=>!['bag','bottle','other'].includes(t.key)).flatMap(t=>[...Array(restW)].fill(t)));
+      return pool[randInt(0,pool.length)];
+    }
+
+    function makeTrash(){
+      const t = randomType();
+      const sizeScale = t.size==='l'?1.25 : t.size==='m'?1.0 : 0.85;
+      const base = t.base * sizeScale;
+      const el = document.createElement('div');
+      el.className = 'trash';
+      el.style.width = base*3 + 'px';
+      el.style.height = base*2.4 + 'px';
+      const rot = rand(-30,30).toFixed(1)+'deg';
+      el.style.setProperty('--rot', rot);
+      el.dataset.type=t.key; el.dataset.points=t.points;
+      el.setAttribute('role','button');
+      el.setAttribute('aria-label', `${t.name}`);
+
+      // 隨機飄動參數
+      el.style.setProperty('--ampX', `${rand(10,26)}px`);
+      el.style.setProperty('--ampY', `${rand(6,14)}px`);
+      el.style.setProperty('--dur', `${rand(2.6,4.4)}s`);
+      el.style.setProperty('--durY', `${rand(2.2,3.6)}s`);
+
+      // SVG icon +（可選）分數標籤
+      el.innerHTML = svgIcon(t) + (SHOW_POINTS ? `<span class="points">+${t.points}</span>` : ``);
+
+      // 初始位置（下半部）
+      const vw = window.innerWidth; const vh = window.innerHeight;
+      const left = rand(0, vw - (base*3));
+      const top = rand(vh*0.56, vh*0.9);
+      el.style.left = left+'px';
+      el.style.top = top+'px';
+
+      el.addEventListener('click', () => collect(el));
+      return el;
+    }
+
+    function collect(el){
+      const pts = Number(el.dataset.points);
+      score += pts; remaining -= 1; collectedCounts[el.dataset.type]++;
+      const svg = el.querySelector('.svgwrap');
+      svg.style.transition = 'transform .35s ease, opacity .35s ease, filter .35s ease';
+      svg.style.transform += ' translateY(-20px) scale(.6)';
+      svg.style.opacity = '0';
+      el.style.pointerEvents='none';
+      setTimeout(()=>{ el.remove(); if(remaining<=0){finish();} updateHUD(); }, 360);
+      showToast(`+${pts} 分`);
+    }
+
+    function setup(n){
+      arena.innerHTML=''; score=0; remaining=n; total=n; updateHUD();
+      collectedCounts = Object.fromEntries(TYPES.map(t=>[t.key,0]));
+      const frag = document.createDocumentFragment();
+      for(let i=0;i<n;i++){ frag.appendChild(makeTrash()); }
+      arena.appendChild(frag);
+      /* 保留可選的回饋，但目前隱藏 */
+    }
+
+    function finish(){
+      document.getElementById('finishTitle').textContent = '任務成功';
+      document.getElementById('finishSummary').textContent = `你共獲得 ${score} 分，清除了 ${total} 件垃圾。`;
+      document.getElementById('finish').classList.add('show');
+    }
+
+    document.getElementById('nextBtn').addEventListener('click', ()=>{
+      level += 1; const nextTotal = Math.min(80, 50 + level*10);
+      document.getElementById('finish').classList.remove('show');
+      setup(nextTotal);
+      showToast(`第 ${level} 關開始！這回有 ${nextTotal} 件垃圾…`);
+    });
+    document.getElementById('restartBtn').addEventListener('click', ()=>{ level = 1; document.getElementById('finish').classList.remove('show'); setup(50); });
+
+    window.addEventListener('load', ()=> setup(50));
+  </script>
+</body>
+</html>
